@@ -243,7 +243,7 @@ class h5xs_an(h5xs):
                 print(f"Warning: using existing pre_proc type {pre_proc0} instead of {pre_proc}")
                 pre_proc = pre_proc0
         else:
-            self.set_h5_attrs("/", "pre_proc", pre_proc)
+            self.set_h5_attr("/", "pre_proc", pre_proc)
         self.pre_proc = pre_proc
         
         if pre_proc=="2D":
@@ -253,7 +253,7 @@ class h5xs_an(h5xs):
                     print(f"Warning: using existing Nphi={Nphi0} instead of {Nphi}")
                     Nphi = Nphi0
             else:
-                self.set_h5_attrs("/", 'Nphi', Nphi)
+                self.set_h5_attr("/", 'Nphi', Nphi)
             self.Nphi = Nphi
             self.phigrid = np.linspace(-180, 180, self.Nphi)
     
