@@ -592,7 +592,7 @@ class h5xs_an(h5xs):
             if debug:
                 print(f"processing {sn} ...")
             dh5 = self.h5xs[sn]
-            with h5py.File(dh5.fn, "r") as fh:
+            with h5py.File(dh5.fn, "r", swmr=True) as fh:
                 imgs = da.array(fh[sn]["pil/data/pil1M_image"])
             
                 if exp.flip>0:
@@ -933,6 +933,8 @@ class h5xs_an(h5xs):
         
         # simple numpy array
         if dtype=="ndarray":
+            if index is None:
+                return h5data[...]
             return h5data[index]
 
         # complex data type with attrubutes
