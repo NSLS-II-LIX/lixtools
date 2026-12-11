@@ -421,16 +421,20 @@ def sub_bkg_qphi(dt, bkg_x_range=[0.03, 0.08], ref_trans=5000, bkg_thresh=None):
             for k in fh5[f"{sn}/qphi/merged"].attrs.keys():
                 fh5[f"{sn}/qphi/subtracted"].attrs[k] = fh5[f"{sn}/qphi/merged"].attrs[k]
 
-def bin_q_data_dask(fn, sn, sc, dezinger, trans_cor, ref_trans, qphi_grp="merged"):    
+def bin_q_data_dask(fn, sn, dezinger, trans_cor, ref_trans, qphi_grp="merged", iso_q=0.1):    
     """    
-    sc is the shaping factor
-    q_range=[0.01, 2.5], phi_range=None, dezinger='1d'
+    sc is the shaping factor, not currently used
+
+    dezigner = "median": should be able to get rid of sharp peaks (e.g. crystals), works for isotropic data
+    dezigner = "isotropic": get only the isotropic contribution in the 2D qphi maps
+        calculated based on quantile based on probability iso_q
     """
     
     with h5py.File(fn, "r", swmr=True) as fh5:
-        Iqphi = da.array(fh5[f'{sn}/qphi/{qphi_grp}/d'])
-        #ref_trans = np.average(fh5[f'{sn}/attrs/transmitted'])   #### this should be given externally
-        trans_data = fh5[f'{sn}/attrs/transmitted'][:Iqphi.shape[0]]/ref_trans    # issue with transmitted data being too long
+        frN,phiN,qN = fh5[f'{sn}/qphi/{qphi_grp}/d'].shape
+        Iqphi = da.from_array(fh5[f'{sn}/qphi/{qphi_grp}/d'], chunks=('auto', phiN, 'auto'))
+        trans_data = fh5[f'{sn}/attrs/transmitted'][:frN]/ref_trans    # issue with transmitted data being too long
+        trans_data[trans_data<=0] = 1.0     # avoid non-sensical trans values
 
         if qphi_grp=="merged":
             dm = fh5[f'{sn}/qphi/{qphi_grp}/d'][0]
@@ -442,32 +446,33 @@ def bin_q_data_dask(fn, sn, sc, dezinger, trans_cor, ref_trans, qphi_grp="merged
         else:
             Iqphi1 = Iqphi
 
-        if dezinger=="median":  # this should be able to get rid of sharp peaks
+        if dezinger=="median":   
             Iq = da.nanmedian(Iqphi1, axis=-2)
+        elif dezinger=="isotropic":
+            Iq = da.nanquantile(Iqphi1, iso_q, axis=-2)
         else:
             Iq = da.nanmean(Iqphi1, axis=-2)
         
-        if dezinger=="1d":  # apply some additional smoothing/peak removal opes
+        if dezinger=="1d":  # apply some additional smoothing/peak removal ops
             print("1d dezinger for bin_q_data_dask() not yet implemented")
 
         if qphi_grp=="merged":  # ignoring trans_cor
-            idx = (trans_data>0)
-            Iq[idx,:] = (Iq[idx,:].T/trans_data[idx]).T  
+            Iq /= trans_data[:, None]
 
         with ProgressBar():
             ret = Iq.compute()
                 
     return ret
 
-def get_q_data_dask(dt, q0=0.08, ex=2, q_range=[0.01, 2.5], ext="", save_to_overall=True,
+def get_q_data_dask(dt, q_range=[0.01, 2.5], ext="", save_to_overall=True,
                dezinger=None, trans_cor=True, ref_trans=5000, qphi_grp="merged", debug=True):
     """ 
+        q0=0.08, ex=2, 
+        sc = scf(qgrid, q0=q0, ex=ex)
     """        
-    with h5py.File(dt.fn, "r") as fh5:
-        qgrid = fh5[f"{dt.samples[0]}/qphi"].attrs['xc']
+    qgrid = dt.get_h5_attr(f"{dt.samples[0]}/qphi", 'xc')
     idx = ((qgrid>=q_range[0])&(qgrid<=q_range[1]))
-    sc = scf(qgrid, q0=q0, ex=ex)
-    Iqs = {sn:bin_q_data_dask(dt.fn, sn, sc, dezinger, trans_cor, ref_trans, qphi_grp) for sn in dt.samples}
+    Iqs = {sn:bin_q_data_dask(dt.fn, sn, dezinger, trans_cor, ref_trans, qphi_grp) for sn in dt.samples}
     
     nm = f"Iq{ext}"
     if save_to_overall:
@@ -475,15 +480,14 @@ def get_q_data_dask(dt, q0=0.08, ex=2, q_range=[0.01, 2.5], ext="", save_to_over
     else:
         sns = dt.samples
     
+    if dezinger=="isotropic":
+        qphi_grp = "isotropic"
     for sn in sns:
         if sn=='overall':
             data = da.concatenate([Iqs[_][:,idx] for _ in sorted(dt.samples)])
         else:
             data = Iqs[sn][:,idx]
-        #print("saving data for ", sn)
-        #with ProgressBar():
-        #    data.to_hdf5(dt.fn, f"{sn}/{nm}/merged")
-        #dt.set_h5_attr(f"{sn}/{nm}", "type", "ndarray")        
+
         dt.add_proc_data(sn, nm, qphi_grp, data)
         dt.save_data(sn, nm, qphi_grp)
         dt.set_h5_attr(f"{sn}/{nm}/{qphi_grp}", "qgrid", qgrid[idx]) 
@@ -517,7 +521,7 @@ def sub_bkg_q_dask(dt, bkg_x_range=[0.03, 0.08], ext="", bkg_thresh=None, mask=N
                 fh5[f"{sn}/Iq{ext}/subtracted"][...] = data.compute()
             else:
                 fh5.create_dataset(f"{sn}/Iq{ext}/subtracted", data=data.compute())
-            #data.to_hdf5(dt.fn, f"{sn}/Iq{ext}/subtracted")
+
             fh5[f"{sn}/Iq{ext}/subtracted"].attrs["qgrid"] = xcor 
             fh5[f"{sn}/Iq{ext}/merged"].attrs["bkg"] = bkg 
 
