@@ -66,9 +66,9 @@ for sample in pp.sample_list:
         Nphi = 61
 
     # first check if a valid _an2 file exists
-    if check_h5an2_validity(fn0):
+    if check_h5an2_validity(fn0) and not (pp.make_qxy_maps or pp.make_qphi_maps):
         dt = h5xs_scan(fn0, replace_path=pp.replace_path)
-    else:
+    else:  # always update detectors when generating new qxy or qphi maps
         dt = h5xs_scan(fn0, [detectors, qgrid], 
                        Nphi=Nphi, pre_proc="2D") 
     # the _an2 file should contain links to individual scans
