@@ -80,7 +80,7 @@ def get_isotropic_q_data(dt, q_range=[0.01, 2.5], ext="", save_to_overall=True,
             Iq1 = cp.nanmean(Iqphi1, axis=1)
             nidx = cp.isnan(Iq0)
             Iq0[nidx] = Iq1[nidx]
-            Iqs[sn] = Iq0.get()
+            Iqs[sn] = Iq0.get()/trans_data[:, None]
             del Iqphi,Iqphi1,Iq,Iq0,Iq1
             cp.get_default_memory_pool().free_all_blocks()
 
