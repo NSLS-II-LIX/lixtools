@@ -89,7 +89,7 @@ def make_ev_maps(dts, x, eig_vectors, coefs, res=None, name='q', abs_cor=False, 
         dt.save_data(save_sns='overall', save_data_keys=['attrs'], save_sub_keys=[f'evs_{name}', f'q_{name}'], quiet=True)
         dt.save_data(save_sns='overall', save_data_keys=['maps'], save_sub_keys=maps, quiet=True)
         
-def recombine(coef, method="nmf"):
+def recombine(dt, coef, method="nmf"):
     """ coef should have the same dimension as dt.proc_data['overall']['attrs'][f'evs_{method}'].shape[1]
     """
     N = dt.proc_data['overall']['attrs'][f'evs_{method}'].shape[1]
@@ -139,7 +139,7 @@ class ComponentSeparator:
         plt.figure()
         pp = np.sum(self.data1d, axis=1)
         rr = np.sqrt(np.sum(self.res**2, axis=1))
-        idx = (dd>thresh)
+        idx = (pp>thresh)     # only plot data with significant intensity
         pp[idx] /= rr[idx]
         pp[~idx] = np.nan
         plt.plot(pp)
