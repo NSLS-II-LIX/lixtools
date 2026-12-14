@@ -47,7 +47,6 @@ def get_scan_parms(dh5xs, sn, prec=0.0001, force_uniform_steps=True):
     if len(motors)!=2:
         raise Exception(f"expecting two motors, got {motors}.")
     # slow axis is the first motor 
-    #spos = dh5xs.fh5[sn][f"primary/data/{motors[0]}"][...].flatten() 
     spos = dh5xs.dset(motors[0], sn=sn).flatten() 
     n = int(len(spos)/shape[0])
     if n>1:
@@ -57,7 +56,6 @@ def get_scan_parms(dh5xs, sn, prec=0.0001, force_uniform_steps=True):
     spos = spos.round(dec)
     
     # for the fast axis, the Newport fly scan sometime repeats position data  
-    #fpos = dh5xs.fh5[sn][f"primary/data/{motors[1]}"][...].flatten()
     fpos = dh5xs.dset(motors[1], sn=sn).flatten()
     n = int(len(fpos)/shape[0]/shape[1])
     fpos = fpos[::n]         # remove redundancy, specific to fly scanning with Newport
@@ -74,34 +72,33 @@ def proc_merge1d(args):
     fn,img_grps,sn,frns,debug,parms,bin_ranges = args
     nframes = len(frns)
 
-    fh5 = h5py.File(fn, "r", swmr=True)
-    if debug is True:
-        print(f"processing started: {sn}            \r", end="")
-    dQ,dMask,cQMask,dWeight,scale = parms
-    ndet = len(dQ)
-
-    cQMask = ~(dWeight[0]>0)
-    for i in range(1,ndet):
-        cQMask &= ~(dWeight[i]>0)   
-    q_bin_ranges,q_N = bin_ranges       
-
-    ret = {}
-    frn0 = frns[0]
-    for i in range(ndet):
-        data = fh5[img_grps[i]]
-        ret[f'{i}d'] = np.zeros(shape=(nframes, q_N))
-        ret[f'{i}e'] = np.zeros(shape=(nframes, q_N))
-        for n in range(nframes):
-            idx = n+frn0
-            if n%500==0 and debug:
-                print(f"- {img_grps[i]}, {idx}            \r", end="")
-            mm = np.hstack([fh.histogram1d(dQ[i], bins=qN, range=qrange, 
-                                           weights=data[idx][dMask[i]]) for qrange,qN in q_bin_ranges])
-            mm2 = np.hstack([fh.histogram1d(dQ[i], bins=qN, range=qrange, 
-                                            weights=data[idx][dMask[i]]**2) for qrange,qN in q_bin_ranges])
-            ret[f'{i}d'][n] = mm/dWeight[i]
-            ret[f'{i}e'][n] = np.sqrt(mm2-mm*mm)/dWeight[i]
-    fh5.close()
+    with h5py.File(fn, "r", swmr=True) as fh5:
+        if debug is True:
+            print(f"processing started: {sn}            \r", end="")
+        dQ,dMask,cQMask,dWeight,scale = parms
+        ndet = len(dQ)
+    
+        cQMask = ~(dWeight[0]>0)
+        for i in range(1,ndet):
+            cQMask &= ~(dWeight[i]>0)   
+        q_bin_ranges,q_N = bin_ranges       
+    
+        ret = {}
+        frn0 = frns[0]
+        for i in range(ndet):
+            data = fh5[img_grps[i]]
+            ret[f'{i}d'] = np.zeros(shape=(nframes, q_N))
+            ret[f'{i}e'] = np.zeros(shape=(nframes, q_N))
+            for n in range(nframes):
+                idx = n+frn0
+                if n%500==0 and debug:
+                    print(f"- {img_grps[i]}, {idx}            \r", end="")
+                mm = np.hstack([fh.histogram1d(dQ[i], bins=qN, range=qrange, 
+                                               weights=data[idx][dMask[i]]) for qrange,qN in q_bin_ranges])
+                mm2 = np.hstack([fh.histogram1d(dQ[i], bins=qN, range=qrange, 
+                                                weights=data[idx][dMask[i]]**2) for qrange,qN in q_bin_ranges])
+                ret[f'{i}d'][n] = mm/dWeight[i]
+                ret[f'{i}e'][n] = np.sqrt(mm2-mm*mm)/dWeight[i]
 
     ret_d = np.zeros(shape=(nframes, q_N))
     ret_e = np.zeros(shape=(nframes, q_N))
@@ -117,7 +114,6 @@ def proc_merge1d(args):
     return [sn, frn0, ret_d, ret_e]
 
 def proc_merge2d(args):
-    #fn,img_grps,sn,debug,parms,bin_ranges = args
     fn,img_grps,sn,frns,debug,parms,bin_ranges = args
     dQ,dPhi,dMask,dQPhiMask,dWeight = parms
     nframes = len(frns)
@@ -125,36 +121,35 @@ def proc_merge2d(args):
     
     #if debug:
     #    print(img_grps,sn,frns,nframes)
-    fh5 = h5py.File(fn, "r", swmr=True)
-    if debug is True:
-        print(f"processing started: {sn}            \r", end="")
-    #s = fh5[img_grps[0]].shape
-    
-    cQPhiMask = ~dQPhiMask[0]
-    for i in range(1,ndet):
-        cQPhiMask &= ~dQPhiMask[i]   
-    q_bin_ranges,q_N,phi_range,phi_N = bin_ranges       
-    ret = np.zeros(shape=(nframes, phi_N, q_N))
-    
-    frn0 = frns[0]
-    for i in range(ndet):
-        data = fh5[img_grps[i]]
-        for n in range(nframes):
-            # there should be no overlap between SAXS and WAXS, not physically possible
-            idx = n+frn0
-            if n%500==0 and debug:
-                print(f"- {img_grps[i]}, {idx}            \r", end="")
-            mm = np.vstack([fh.histogram2d(dQ[i], dPhi[i], bins=(qN, phi_N), range=[qrange, phi_range], 
-                                           weights=data[n+frn0][dMask[i]]) for qrange,qN in q_bin_ranges]).T
-            mm[dQPhiMask[i]]/=dWeight[i][dQPhiMask[i]]
-            ret[n][mm>0] = mm[mm>0]
-
-    for n in range(nframes):
-        ret[n][cQPhiMask] = np.nan
-    if debug is True:
-        print(f"processing completed: {sn}               \r", end="")
+    with h5py.File(fn, "r", swmr=True) as fh5:
+        if debug is True:
+            print(f"processing started: {sn}            \r", end="")
+        #s = fh5[img_grps[0]].shape
         
-    fh5.close()
+        cQPhiMask = ~dQPhiMask[0]
+        for i in range(1,ndet):
+            cQPhiMask &= ~dQPhiMask[i]   
+        q_bin_ranges,q_N,phi_range,phi_N = bin_ranges       
+        ret = np.zeros(shape=(nframes, phi_N, q_N))
+        
+        frn0 = frns[0]
+        for i in range(ndet):
+            data = fh5[img_grps[i]]
+            for n in range(nframes):
+                # there should be no overlap between SAXS and WAXS, not physically possible
+                idx = n+frn0
+                if n%500==0 and debug:
+                    print(f"- {img_grps[i]}, {idx}            \r", end="")
+                mm = np.vstack([fh.histogram2d(dQ[i], dPhi[i], bins=(qN, phi_N), range=[qrange, phi_range], 
+                                               weights=data[n+frn0][dMask[i]]) for qrange,qN in q_bin_ranges]).T
+                mm[dQPhiMask[i]]/=dWeight[i][dQPhiMask[i]]
+                ret[n][mm>0] = mm[mm>0]
+    
+        for n in range(nframes):
+            ret[n][cQPhiMask] = np.nan
+        if debug is True:
+            print(f"processing completed: {sn}               \r", end="")
+        
     return [sn, frn0, ret]
 
 def proc_merge_qxy(args):
@@ -165,35 +160,34 @@ def proc_merge_qxy(args):
     
     #if debug:
     #    print(img_grps,sn,frns,nframes)
-    fh5 = h5py.File(fn, "r", swmr=True)
-    if debug is True:
-        print(f"processing started: {sn}            \r", end="")
-    #s = fh5[img_grps[0]].shape
-    
-    cQxyMask = ~dQxyMask[0]
-    for i in range(1,ndet):
-        cQxyMask &= ~dQxyMask[i]   
-    ret = np.zeros(shape=(nframes, q_N, q_N))
-    
-    frn0 = frns[0]
-    for i in range(ndet):
-        data = fh5[img_grps[i]]
-        for n in range(nframes):
-            # there should be no overlap between SAXS and WAXS, not physically possible
-            idx = n+frn0
-            if n%500==0 and debug:
-                print(f"- {img_grps[i]}, {idx}            \r", end="")
-            mm = fh.histogram2d(dQx[i], dQy[i], bins=(q_N, q_N), 
-                                range=(qrange, qrange), weights=data[n+frn0][dMask[i]]) 
-            mm[dQxyMask[i]]/=dWeight[i][dQxyMask[i]]
-            ret[n][mm>0] = mm[mm>0]
-
-    for n in range(nframes):
-        ret[n][cQxyMask] = np.nan
-    if debug is True:
-        print(f"processing completed: {sn}               \r", end="")
+    with h5py.File(fn, "r", swmr=True) as fh5:
+        if debug is True:
+            print(f"processing started: {sn}            \r", end="")
+        #s = fh5[img_grps[0]].shape
         
-    fh5.close()
+        cQxyMask = ~dQxyMask[0]
+        for i in range(1,ndet):
+            cQxyMask &= ~dQxyMask[i]   
+        ret = np.zeros(shape=(nframes, q_N, q_N))
+        
+        frn0 = frns[0]
+        for i in range(ndet):
+            data = fh5[img_grps[i]]
+            for n in range(nframes):
+                # there should be no overlap between SAXS and WAXS, not physically possible
+                idx = n+frn0
+                if n%500==0 and debug:
+                    print(f"- {img_grps[i]}, {idx}            \r", end="")
+                mm = fh.histogram2d(dQx[i], dQy[i], bins=(q_N, q_N), 
+                                    range=(qrange, qrange), weights=data[n+frn0][dMask[i]]) 
+                mm[dQxyMask[i]]/=dWeight[i][dQxyMask[i]]
+                ret[n][mm>0] = mm[mm>0]
+    
+        for n in range(nframes):
+            ret[n][cQxyMask] = np.nan
+        if debug is True:
+            print(f"processing completed: {sn}               \r", end="")
+        
     return [sn, frn0, ret]
 
 def update_res_path(res_path, replace_res_path={}, quiet=False):
@@ -784,15 +778,14 @@ class h5xs_an(h5xs):
         else:
             sn = "overall"
         
-        fh5 = h5py.File(f"{path}/{fn}", "w-")  # fail if the file exists
-        if data_keys is None:
-            data_keys = self.proc_data[sn].keys()
-        for data_key in data_keys:
-            sks = self.proc_data[sn][data_key].keys()
-            for sub_key in sks:
-                print(f"{sn}, {data_key}, {sub_key}        \r", end="")
-                self.pack(sn, data_key, sub_key, fh5=fh5)
-        fh5.close()
+        with h5py.File(f"{path}/{fn}", "w-") as fh5: # fail if the file exists
+            if data_keys is None:
+                data_keys = self.proc_data[sn].keys()
+            for data_key in data_keys:
+                sks = self.proc_data[sn][data_key].keys()
+                for sub_key in sks:
+                    print(f"{sn}, {data_key}, {sub_key}        \r", end="")
+                    self.pack(sn, data_key, sub_key, fh5=fh5)
     
     def save_data(self, save_sns=None, save_data_keys=None, save_sub_keys=None, quiet=False):
         print("saving processed data ...")
@@ -1053,3 +1046,4 @@ class h5xs_an(h5xs):
                   "int_amorphous": [1.1, 1.3, -120, -60],
                   "int_saxs": [0.05, 0.2, -180, 180]}
         """
+        pass
