@@ -1,4 +1,5 @@
 import cupy as cp
+import numpy as np
 import h5py
 
 def cupy_nanquantile_3d(arr: cp.ndarray, q, axis: int = 0) -> cp.ndarray:
