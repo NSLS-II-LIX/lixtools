@@ -1,4 +1,4 @@
-#!/nsls2/software/mx/lix/conda_envs/an_2024Aug/bin/python
+#!/nsls2/software/mx/lix/conda_envs/an2026/bin/python
 
 import sys,os
 shared_dir = '/nsls2/software/mx/lix/pylibs'
@@ -66,6 +66,8 @@ for sample in pp.sample_list:
         Nphi = 61
 
     # first check if a valid _an2 file exists
+    if not hasattr(pp, 'make_qxy_maps'):
+        pp.make_qxy_maps = False
     if check_h5an2_validity(fn0) and not (pp.make_qxy_maps or pp.make_qphi_maps):
         dt = h5xs_scan(fn0, replace_path=pp.replace_path)
     else:  # always update detectors when generating new qxy or qphi maps
@@ -82,9 +84,8 @@ for sample in pp.sample_list:
 
     #if not dt.has_data("qphi"):
     #    pp.make_qphi_maps = True
-    if hasattr(pp, 'make_qxy_maps'):
-        if pp.make_qxy_maps:
-            dt.process_qxy_SAXS(pp.qxy_qmax)
+    if pp.make_qxy_maps:
+        dt.process_qxy_SAXS(pp.qxy_qmax)
     
     if pp.make_qphi_maps:
         print(f"0a. create q-phi maps ...")
@@ -111,7 +112,7 @@ for sample in pp.sample_list:
     if pp.extract_q_profiles:
         print(f"1a. extract q- profiles ...")
         # normalization to transmitted intensity is done implicitly, using the default value of ref_trans=5000
-        get_q_data_dask(dt, q0=0.06, ex=2.3, q_range=pp.qrange_1d, dezinger=pp.dz, save_to_overall=pp.save_overall)
+        get_q_data_dask(dt, q_range=pp.qrange_1d, dezinger=pp.dz, save_to_overall=pp.save_overall)
         d1dk = "merged"
         if pp.subtract_bkg_q:
             sub_bkg_q_dask(dt, save_to_overall=pp.save_overall)
