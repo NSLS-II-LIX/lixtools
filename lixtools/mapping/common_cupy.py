@@ -47,15 +47,20 @@ def cupy_nanquantile_3d(arr: cp.ndarray, q, axis: int = 0) -> cp.ndarray:
     return result[0] if is_scalar else result
 
 def get_isotropic_q_data(dt, q_range=[0.01, 2.5], ext="", save_to_overall=True,
-                         ref_trans=5000, debug=True):
+                         ref_trans=5000, subtract_bkg=False, debug=True):
     """ 
     Extract isotropic component from the q-phi intensity maps
     this is much faster than the Dask version
 
     Currently not checking for GPU memory
+    
+    subtract_bkg is based on histogram of integrated intensity of the scattering profiles 
+    the first non-zero bin is considered background
+    the averaged background is then subtracted
+    
     """        
     qgrid = dt.get_h5_attr(f"{dt.samples[0]}/qphi", 'xc')
-    idx = ((qgrid>=q_range[0])&(qgrid<=q_range[1]))
+    qidx = ((qgrid>=q_range[0])&(qgrid<=q_range[1]))
     Iqs = {}
 
     qphi_grp="merged"
@@ -96,10 +101,22 @@ def get_isotropic_q_data(dt, q_range=[0.01, 2.5], ext="", save_to_overall=True,
     iso_grp = "isotropic"
     for sn in sns:
         if sn=='overall':
-            data = np.concatenate([Iqs[_][:,idx] for _ in sorted(dt.samples)])
+            data = np.concatenate([Iqs[_][:,qidx] for _ in sorted(dt.samples)])
         else:
-            data = Iqs[sn][:,idx]
+            data = Iqs[sn][:,qidx]
 
+        if subtract_bkg:
+            ds1 = np.sum(data, axis=1)
+            hh,bb = np.histogram(ds1, bins=100)
+            bkg_thresh = bb[1:][hh>0][1]
+            didx = (ds1<=bkg_thresh)
+            bkg = np.average(data[didx,:], axis=0)
+            data -= bkg
+        
         dt.add_proc_data(sn, nm, iso_grp, data)
         dt.save_data(sn, nm, iso_grp)
-        dt.set_h5_attr(f"{sn}/{nm}/{iso_grp}", "qgrid", qgrid[idx]) 
+        dt.set_h5_attr(f"{sn}/{nm}/{iso_grp}", "qgrid", qgrid[qidx]) 
+        if subtract_bkg:
+            dt.set_h5_attr(f"{sn}/{nm}/{iso_grp}", "bkg_thresh", bkg_thresh)  # this also indicates bkg subtraction has been done
+        else:
+            dt.del_h5_attr(f"{sn}/{nm}/{iso_grp}", "bkg_thresh")
