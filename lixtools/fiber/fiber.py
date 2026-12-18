@@ -162,18 +162,19 @@ class h5xs_fiber(h5xs_an):
         em2_min = np.percentile(em2_list,75)*0.75         #remove if em2 is oddly low
         removal_bool = np.logical_or(removal_bool,np.array(em2_list)<em2_min    )
 
+
+        #Accept an optional boolean vector provided by the users to exclude datapoints. This supercedes any of the automated removal criterion aboce
         removal_index = np.arange(len(qxy_list))[removal_bool]
+        removal_index = list(removal_index)
+        if 'remove_index' in merge_settings.keys():
+            removal_index += merge_settings['remove_index']
+        removal_index = sorted(set(removal_index),reverse = True)
+
         if len(removal_index) == len(qxy_list):
             print('No images left after exclusion criteria. Resetting to include all images')
             removal_index = []
 
-        #Accept an optional boolean vector provided by the users to exclude datapoints. This supercedes any of the automated removal criterion aboce
-        removal_index = list(removal_index)
-        if 'remove_index' in merge_settings.keys():
-            removal_index += merge_settings['remove_index']
-
         #Remove from list
-        removal_index = sorted(set(removal_index),reverse = True)
         for index in removal_index:
             qxy_list.pop(index)
             em2_list.pop(index)
